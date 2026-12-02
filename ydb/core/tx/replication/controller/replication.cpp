@@ -71,6 +71,45 @@ class TReplication::TImpl: public TLagProvider {
         return false;
     }
 
+    bool HasSchemaSyncStreamRemoval() const {
+        return IsSchemaSync(Config) && AnyOf(Targets, [](const auto& item) {
+            return item.second->GetStreamState() == EStreamState::Removing;
+        });
+    }
+
+    THolder<IActor> MakeYdbProxyWithoutResolving() const {
+        const auto& params = Config.GetSrcConnectionParams();
+        const auto& endpoint = params.GetEndpoint();
+        const auto& database = params.GetDatabase();
+        const bool ssl = params.GetEnableSsl();
+        const auto& caCert = params.GetCaCert();
+        if (endpoint.empty()) {
+            return THolder<IActor>(CreateLocalYdbProxy(Database));
+        }
+        if (database.empty()) {
+            return nullptr;
+        }
+        switch (params.GetCredentialsCase()) {
+        case NKikimrReplication::TConnectionParams::kStaticCredentials:
+            if (params.GetStaticCredentials().HasPassword()) {
+                return THolder<IActor>(CreateYdbProxy(endpoint, database, ssl, caCert, params.GetStaticCredentials()));
+            }
+            return nullptr;
+        case NKikimrReplication::TConnectionParams::kOAuthToken:
+            if (params.GetOAuthToken().HasToken()) {
+                return THolder<IActor>(CreateYdbProxy(endpoint, database, ssl, caCert, params.GetOAuthToken().GetToken()));
+            }
+            return nullptr;
+        case NKikimrReplication::TConnectionParams::kIamCredentials:
+            if (params.GetIamCredentials().HasResourceId()) {
+                return THolder<IActor>(CreateYdbProxy(endpoint, database, ssl, caCert, params.GetIamCredentials()));
+            }
+            return nullptr;
+        default:
+            return nullptr;
+        }
+    }
+
     bool CanApplyResolvedCredentials() const {
         // DROP still needs source credentials to remove retained streams after DONE.
         return State != EState::Done && (DesiredState != EState::Done || State == EState::Removing)
@@ -267,6 +306,12 @@ public:
             // unresolved source credentials must not prevent it after restart.
             if (!Database) {
                 ResolveDatabase(ctx);
+            }
+            if (!YdbProxy && HasSchemaSyncStreamRemoval()) {
+                // A schema-sync removal still drops its source stream when no secret must be resolved.
+                if (auto ydbProxy = MakeYdbProxyWithoutResolving()) {
+                    YdbProxy = ctx.Register(ydbProxy.Release());
+                }
             }
             return ProgressTargets(ctx);
         }
