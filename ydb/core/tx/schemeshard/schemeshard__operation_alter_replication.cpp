@@ -339,6 +339,18 @@ private:
                 conf.GetSrcConnectionParams().GetStaticCredentials().HasUser();
         };
 
+        if (desc.GetConfig().GetSchemaSync().GetEnabled() && newConf.HasSrcConnectionParams()) {
+            const auto& oldParams = desc.GetConfig().GetSrcConnectionParams();
+            const auto& newParams = newConf.GetSrcConnectionParams();
+            if ((newParams.HasEndpoint() && newParams.GetEndpoint() != oldParams.GetEndpoint())
+                || (newParams.HasDatabase() && newParams.GetDatabase() != oldParams.GetDatabase()))
+            {
+                result.SetError(NKikimrScheme::StatusInvalidParameter,
+                    "Cannot change the source endpoint or database of a replication with schema sync");
+                return false;
+            }
+        }
+
         if (newConf.HasSrcConnectionParams() && newConf.GetSrcConnectionParams().HasStaticCredentials()) {
             if (!isUserSet(newConf) && !(desc.HasConfig() && isUserSet(desc.GetConfig()))) {
                 result.SetError(NKikimrScheme::StatusInvalidParameter, "User is not set");
