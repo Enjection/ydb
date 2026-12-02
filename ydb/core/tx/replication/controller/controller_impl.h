@@ -308,6 +308,7 @@ private:
     void StopSchemaChangeDstAlter(const std::pair<ui64, ui64>& key, const TActorContext& ctx);
     void StartSchemaChangeTargetFlush(const std::pair<ui64, ui64>& key, const TActorContext& ctx);
     void StopSchemaChangeTargetFlush(const std::pair<ui64, ui64>& key);
+    void EraseSchemaBarrier(NIceDb::TNiceDb& db, const std::pair<ui64, ui64>& key);
     bool HasActiveSchemaBarrier(ui64 replicationId) const;
     bool HasPendingAlter(ui64 replicationId) const;
     void MaybeResumeDeferredAlter(ui64 replicationId, const TActorContext& ctx);
