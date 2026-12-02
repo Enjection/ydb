@@ -328,6 +328,11 @@ public:
     void SetConfig(NKikimrReplication::TReplicationConfig&& config) {
         KeepResourceId(Config, config);
         config.SetInitialScan(Config.GetInitialScan());
+        if (Config.HasSchemaSync()) {
+            config.MutableSchemaSync()->CopyFrom(Config.GetSchemaSync());
+        } else {
+            config.ClearSchemaSync();
+        }
         if (Config.GetSrcConnectionParams().SerializeAsString() != config.GetSrcConnectionParams().SerializeAsString()) {
             // A deferred ALTER installs the config before ResetCredentials.
             // Invalidate the old callbacks immediately, including A -> B -> A.
@@ -719,6 +724,10 @@ const NKikimrReplication::TReplicationLocationConfig& TReplication::GetLocation(
 
 bool IsSwitchover(const NKikimrReplication::TReplicationConfig& config) {
     return config.GetBootstrap() == NKikimrReplication::TReplicationConfig::BOOTSTRAP_MODE_SWITCHOVER;
+}
+
+bool IsSchemaSync(const NKikimrReplication::TReplicationConfig& config) {
+    return config.GetSchemaSync().GetEnabled();
 }
 
 TReplication::EState InitialReplicationState(const NKikimrReplication::TReplicationConfig& config) {
