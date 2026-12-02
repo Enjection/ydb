@@ -71,9 +71,11 @@ class TReplication::TImpl: public TLagProvider {
         return false;
     }
 
-    bool HasSchemaSyncStreamRemoval() const {
+    // A stream create in flight may belong to a removal that waits for its result.
+    bool HasSchemaSyncStreamWork() const {
         return IsSchemaSync(Config) && AnyOf(Targets, [](const auto& item) {
-            return item.second->GetStreamState() == EStreamState::Removing;
+            const auto state = item.second->GetStreamState();
+            return state == EStreamState::Removing || state == EStreamState::Creating;
         });
     }
 
@@ -307,8 +309,8 @@ public:
             if (!Database) {
                 ResolveDatabase(ctx);
             }
-            if (!YdbProxy && HasSchemaSyncStreamRemoval()) {
-                // A schema-sync removal still drops its source stream when no secret must be resolved.
+            if (!YdbProxy && HasSchemaSyncStreamWork()) {
+                // A schema-sync removal still reaches the source when no secret must be resolved.
                 if (auto ydbProxy = MakeYdbProxyWithoutResolving()) {
                     YdbProxy = ctx.Register(ydbProxy.Release());
                 }
