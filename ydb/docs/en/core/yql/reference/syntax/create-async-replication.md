@@ -13,7 +13,7 @@ WITH (option = value [, ...])
 ### Parameters {#params}
 
 * `name` — a name of the asynchronous replication instance.
-* `remote_path` — a relative or absolute path to a table or directory in the source database.
+* `remote_path` — a relative or absolute path to a table or directory in the source database. If every `remote_path` is a directory or a database, the replication may get [schema synchronization](../../../concepts/async-replication.md#schema-sync): tables created in the source later are replicated too, and tables dropped in the source are dropped in the target.
 * `local_path` — a relative or absolute path to a target table or directory in the local database.
 * `WITH (option = value [, ...])` — asynchronous replication parameters:
 
@@ -171,6 +171,7 @@ Replication prepares changefeeds in the `PAUSED` state. Wait until they are read
 
 ## See also
 
+* [Schema synchronization](../../../concepts/async-replication.md#schema-sync)
 * [Initial synchronization using backup and restore](../../../devops/async-replication-initial-sync.md)
 * [ALTER ASYNC REPLICATION](alter-async-replication.md)
 * [DROP ASYNC REPLICATION](drop-async-replication.md)

@@ -140,17 +140,138 @@ The availability period applies to the age of messages, not the duration of the 
 
 With `'UNLIMITED'`, replication uses an [important consumer](datamodel/topic.md#important-consumer). With a finite period, it uses a consumer with a specified [message availability period](datamodel/topic.md#availability-period-consumer). This allows unacknowledged messages to be retained longer than the [topic message retention period](datamodel/topic.md#retention-time).
 
+## Schema Synchronization {#schema-sync}
+
+{% if feature_flags.enable_async_replication_schema_sync == false %}
+{% note warning "Experimental feature" %}
+
+This feature is under development and is disabled by default by the [`enable_async_replication_schema_sync`](../reference/configuration/feature_flags.md) flag. Its behavior may change without backward compatibility, and the feature may never become generally available. Enabling the flag may cause errors, cluster instability, or make it impossible to change the YDB version. Do not enable this flag in production clusters. [Learn more](../reference/configuration/feature_flags.md#experimental).
+
+{% endnote %}
+{% endif %}
+
+By default, the set of replicated tables is fixed when an asynchronous replication instance is created: a table created in a replicated directory later is not replicated. Schema synchronization removes this limitation for the replication of a [directory](datamodel/dir.md) or of a whole database: the replication follows the set of [row-oriented tables](datamodel/table.md#row-oriented-tables) under it in the source.
+
+* A table created in the source later joins the replication. Its replica is created in the target together with the table's secondary indexes and filled by an [initial scan](#initial-scan). After that, changes are replicated as for any other table.
+* A table dropped in the source is dropped in the target together with its indexes.
+* A table dropped and created again under the same name is replaced: the old replica is dropped, and the new table joins with an initial scan. The replica does not mix rows of the old table with rows of the new one.
+
+Only row-oriented tables and their indexes are replicated. Directories are created in the target as parents of tables and are not replicated as objects: an empty directory is not created in the target, and a directory emptied in the source is not removed from the target. Other objects under the source path, such as topics, views, or nested databases, are not replicated. They are listed in the [replication description](#schema-sync-describe).
+
+### Enabling Schema Synchronization {#schema-sync-enable}
+
+Schema synchronization has no YQL parameter. It is controlled by two [feature flags](../reference/configuration/feature_flags.md#configuration) of the target cluster: `enable_async_replication_schema_sync` and `enable_async_replication_schema_changes`. The second flag makes changefeeds carry schema changes of a table, which schema synchronization uses to follow its indexes.
+
+Whether a replication uses schema synchronization is decided by [CREATE ASYNC REPLICATION](../yql/reference/syntax/create-async-replication.md) and stored in the replication instance. A replication gets schema synchronization if all of the following conditions are met:
+
+* Both flags are enabled in the target cluster when the instance is created.
+* Every source path (`remote_path`) is a directory or a database.
+* `CONSISTENCY_LEVEL` is `ROW` (the default). [Global data consistency](#consistency-level-global) with schema synchronization is not supported in the current version.
+* `INITIAL_SCAN` is `TRUE` (the default). A table that joins later is always filled by an initial scan, so [synchronization using backup and restore](#export-import-sync) cannot be combined with schema synchronization in the current version.
+
+Otherwise, the replication is created as before, with a fixed set of tables. Changing the flags later does not affect existing replications. If a source path turns out to be a table, the replication switches to the fixed set of tables at its first round.
+
+The following statement creates replication of the `original_dir` directory. If the conditions above are met, tables created in `original_dir` and its subdirectories later are replicated too:
+
+```yql
+CREATE ASYNC REPLICATION my_replication_for_dir
+FOR original_dir AS replica_dir
+WITH (
+    CONNECTION_STRING = 'grpcs://example.com:2135/?database=/Root/another_database',
+    TOKEN_SECRET_PATH = 'my_secret'
+);
+```
+
+To check whether a replication uses schema synchronization, [describe](#schema-sync-describe) it: the description of such a replication contains the `Schema sync` section.
+
+### How Schema Synchronization Works {#schema-sync-how-it-works}
+
+The target polls the source at a fixed interval. One poll is called a *round*:
+
+1. The target reads the description of the source database. If the source reports the database schema version and the version has not changed since the last round, nothing has to be done: the round ends. An idle source costs one request per round.
+2. Otherwise, the target lists every directory under the source paths and compares the tables it finds with the tables it already replicates. New tables join the replication, and tables that are gone are dropped.
+
+In addition, the source paths are listed at regular intervals whatever the version says. The source paths are also listed in every round if the source does not report the database schema version (for example, an older {{ ydb-short-name }} version), if the replication account has no permission to describe the source database, or if a source path is a nested database.
+
+The intervals are set in the `replication_config` section of the target cluster configuration:
+
+| Parameter | Default value | Description |
+| --- | --- | --- |
+| `schema_sync_poll_interval_seconds` | `60` | Interval between rounds, in seconds |
+| `schema_sync_walk_interval_seconds` | `600` | Maximum interval between listings of the source paths, in seconds |
+
+A table created in the source joins the replication within one poll interval, and its replica becomes complete after the initial scan. A table dropped in the source is usually noticed within seconds, when its changefeed stops. Its replica is dropped once the table is missing from two consecutive listings and the source confirms that the table does not exist, usually within one poll interval. A short listing failure therefore does not drop a replica.
+
+The state of schema synchronization is stored in the target and survives restarts. If a round fails, for example, because the source is unavailable or a source path has been deleted, nothing is created or dropped: the error is shown in the replication description, and the next round tries again. If a table cannot join, for example, because a table not created by this replication already exists at the replica path, that table gets the `Blocked` state and is retried by later rounds. The existing table in the target is not modified, and the other tables continue to be replicated.
+
+When replication is paused (`STATE = 'PAUSED'`), rounds stop and new tables do not join until replication is resumed. After replication is [completed](#done) or [dropped](#drop), the set of tables is no longer followed.
+
+### Schema Synchronization Restrictions {#schema-sync-restrictions}
+
+* A replicated table and its indexes cannot be renamed in the source, because a table with a changefeed cannot be moved, and neither can an index under a changefeed. With schema synchronization, every new table under a source path gets a changefeed within one poll interval. Migrations that create a new table and then swap it with an existing one by renaming fail at the swap. A table renamed before it joined the replication is treated as a new table under the new name.
+* Changing column default values or `NOT NULL` constraints is refused for every table that joined the replication, because the changefeed cannot pass these changes to the replica. See [Restrictions](#restrictions).
+* Adding a unique or asynchronous secondary index to a replicated table puts replication into the [error state](#error-handling): replicating the addition of such indexes is not supported in the current version. A synchronous secondary index added later is built in the target and filled by an initial scan of its own.
+* Vector and full-text indexes added to a table after it joined the replication are not replicated in the current version. They are listed in the replication description as not replicated.
+* Changing the source endpoint or database of the replication with `ALTER ASYNC REPLICATION` is refused. All tables of another database would look like tables dropped and created again, and their replicas would be dropped. Credentials can be changed.
+* The owner, [access rights](../security/short-access-control-notation.md#access-rights), and user attributes of source objects are not copied. Replicas are created by the account that created the replication instance.
+* Topics and other object types are not followed in the current version.
+
+{% note warning %}
+
+A table dropped in the source is dropped in the target together with its data. To keep a copy of the data, [complete](#done) or [drop](#drop) the replication before dropping tables in the source.
+
+{% endnote %}
+
+### Schema Synchronization Status {#schema-sync-describe}
+
+The description of a replication instance with schema synchronization contains the `Schema sync` section. To get it, run [ydb scheme describe](../reference/ydb-cli/commands/scheme-describe.md) for the replication instance:
+
+```bash
+ydb scheme describe my_replication_for_dir
+```
+
+Example output fragment:
+
+```text
+Schema sync:
+  Initial round: done
+  Last round: 2026-12-02T10:15:00Z
+  Last walk: 2026-12-02T10:10:00Z
+  Objects: 12
+
+Not replicated:
+  original_dir/events_topic
+```
+
+Where:
+
+* `Initial round`: `done` once the first round, which takes in the tables existing at creation, has completed; `pending` before that.
+* `Last round`: end time of the last complete round.
+* `Last walk`: end time of the last round that listed the source paths.
+* `Objects`: number of tracked tables, including the replicated ones.
+* `Round issues`: why the last round failed. Shown only if it failed.
+* `Objects not active`: a table of tracked tables that are not replicated at the moment, with their source path, replica path, state, and issues. Shown only if there are such tables. The states are:
+    * `Pending`: the table is waiting to join, or waiting for the replica of an earlier table with the same name to be dropped.
+    * `Blocked`: the table could not join; a later round tries again. The `Issues` column gives the reason.
+    * `Dropping`: the table is gone from the source, and its replica is being dropped.
+* `Not replicated`: source paths under the source paths that are not replicated: objects of other types, nested databases, and indexes of types that are not replicated. Paths are given relative to the source database.
+
 ## Restrictions {#restrictions}
 
-* The set of replicated objects is immutable and is generated when {{ ydb-short-name }} creates an asynchronous replication instance.
+* Without [schema synchronization](#schema-sync), the set of replicated objects is fixed when {{ ydb-short-name }} creates an asynchronous replication instance: changefeeds are created only for the tables that exist at that moment. A table created in a replicated directory later is not replicated, and dropping a replicated table in the source puts replication into the [error state](#error-handling).
 * {{ ydb-short-name }} supports the following types of replicated objects:
 
   * [row-based tables](datamodel/table.md#row-oriented-tables), including those with synchronous secondary indexes (unique indexes are supported; vector indexes are excluded)
   * [directories](datamodel/dir.md)
 
-    {{ ydb-short-name }} will replicate all row-based tables that are located in the given directories and subdirectories at the time the asynchronous replication instance is created.
+    {{ ydb-short-name }} will replicate all row-based tables that are located in the given directories and subdirectories at the time the asynchronous replication instance is created. With [schema synchronization](#schema-sync), tables created in them later are replicated too.
 
-* During asynchronous replication, you cannot [add or delete columns](../yql/reference/syntax/alter_table/columns.md) in the source tables.
+* Column changes in the source tables depend on the `enable_async_replication_schema_changes` [feature flag](../reference/configuration/feature_flags.md) of the target cluster at the time the changefeeds are created:
+
+  * If the flag is enabled, changefeeds carry schema changes: columns [added to or dropped from](../yql/reference/syntax/alter_table/columns.md) a source table are added to or dropped from its replica. Changing column default values or `NOT NULL` constraints in the source tables is refused, because the changefeed cannot pass these changes to the replica.
+  * If the flag is disabled, you cannot add or delete columns in the source tables, because the replica would not receive the change.
+
+* Replicated source tables and their secondary indexes cannot be renamed, because a table with a changefeed cannot be moved.
 * During asynchronous replication, replicas are available only for reading.
 
 ## Error Handling During Asynchronous Replication {#error-handling}
@@ -224,7 +345,7 @@ To complete asynchronous replication, use the [ALTER ASYNC REPLICATION](../yql/r
 When you drop an asynchronous replication instance:
 
 * Changefeeds are deleted in the source tables.
-* The source tables are unlocked, and you can add and delete columns again.
+* The source tables are unlocked: the [restrictions](#restrictions) on renaming them and changing their columns no longer apply.
 * Optionally, all replicas are deleted.
 * Asynchronous replication instance is deleted.
 

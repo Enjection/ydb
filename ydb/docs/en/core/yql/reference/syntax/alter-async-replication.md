@@ -27,6 +27,8 @@ ALTER ASYNC REPLICATION <name> SET (option = value [, ...])
 
   {% include [x](_includes/async_replication_authentification.md) %}
 
+For a replication with [schema synchronization](../../../concepts/async-replication.md#schema-sync), changing the source endpoint or database is refused: every table of another database would look like a table dropped and created again, and its replica would be dropped. Credentials can be changed.
+
 ## Examples {#examples}
 
 The following statement starts replication after [importing the initial data](../../../devops/async-replication-initial-sync.md#import):
