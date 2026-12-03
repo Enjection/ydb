@@ -1,4 +1,5 @@
 #include "read_balancer__session_cleanup.h"
+#include "read_balancer__mlp_balancing.h"
 
 #include <library/cpp/time_provider/monotonic.h>
 
@@ -12,8 +13,6 @@ TSessionCleanup::TSessionCleanup(TConsumer& consumer, std::unique_ptr<TSession> 
     , DiscardConsumer(consumer.Sessions.empty())
     , PartitionIt(Session->Partitions.begin())
     , FamilyIt(Session->Families.begin())
-    , DestroyFamilyIt(consumer.Families.begin())
-    , DestroyPartitionIt(consumer.Partitions.begin())
 {
 }
 
@@ -50,7 +49,13 @@ void TSessionCleanup::Step(const TActorContext& ctx) {
         }
         case EPhase::SpecialFamilies: {
             if (Session->SpecialFamilies.empty()) {
-                Phase = DiscardConsumer ? EPhase::DestroyFamilies : EPhase::StopReading;
+                if (DiscardConsumer) {
+                    // Taken here, not in the constructor: an insert may rehash.
+                    DestroyFamilyIt = Consumer.Families.begin();
+                    Phase = EPhase::DestroyFamilies;
+                } else {
+                    Phase = EPhase::StopReading;
+                }
                 break;
             }
             auto* family = Session->SpecialFamilies.begin()->second;
@@ -96,6 +101,7 @@ void TSessionCleanup::Step(const TActorContext& ctx) {
             break;
         case EPhase::DestroyFamilies:
             if (DestroyFamilyIt == Consumer.Families.end()) {
+                DestroyPartitionIt = Consumer.Partitions.begin();
                 Phase = EPhase::DestroyPartitions;
             } else {
                 auto* family = (DestroyFamilyIt++)->second.get();
@@ -158,11 +164,17 @@ void TSessionCleanup::ResetFamily(TPartitionFamily& family, const TActorContext&
 
 TBalancer::~TBalancer() = default;
 
-bool TBalancer::DeferEvent(TAutoPtr<IEventHandle>& ev) {
+bool TBalancer::DeferEvent(TAutoPtr<IEventHandle>& ev, const TActorContext& ctx) {
     if (!SessionCleanup && DeferredActions.empty()) {
         return false;
     }
     switch (ev->GetTypeRewrite()) {
+        case TEvPQ::TEvReadingPartitionStatusRequest::EventType:
+            // MLP state is unrelated to read sessions: apply it now, defer only balancing.
+            TopicActor.MLPBalancer->Handle(
+                *reinterpret_cast<TEvPQ::TEvReadingPartitionStatusRequest::TPtr*>(&ev), ctx);
+            DeferredActions.emplace_back(std::move(ev));
+            return true;
         case TEvPersQueue::TEvUpdateBalancerConfig::EventType:
         case TEvPersQueue::TEvRegisterReadSession::EventType:
         case TEvTabletPipe::TEvServerConnected::EventType:
@@ -170,7 +182,6 @@ bool TBalancer::DeferEvent(TAutoPtr<IEventHandle>& ev) {
         case TEvPersQueue::TEvPartitionReleased::EventType:
         case TEvPersQueue::TEvReadingPartitionStartedRequest::EventType:
         case TEvPersQueue::TEvReadingPartitionFinishedRequest::EventType:
-        case TEvPQ::TEvReadingPartitionStatusRequest::EventType:
         case TEvPQ::TEvWakeupReleasePartition::EventType:
         case TEvPQ::TEvBalanceConsumer::EventType:
             DeferredActions.emplace_back(std::move(ev));
@@ -190,24 +201,39 @@ void TBalancer::ScheduleContinuation(const TActorContext& ctx) {
 void TBalancer::ContinueSessionCleanup(const TActorContext& ctx) {
     ContinuationScheduled = false;
     if (SessionCleanup) {
-        if (SessionCleanup->Continue(ctx)) {
-            const auto consumerName = SessionCleanup->GetConsumerName();
-            SessionCleanup.reset();
-            auto* consumer = GetConsumer(consumerName);
-            if (consumer->Sessions.empty()) {
-                Notify(consumerName, NKikimrPQ::TEvBalancingSubscribeNotify::FREE, ctx);
-                Consumers.erase(consumerName);
-            } else {
-                consumer->ScheduleBalance(ctx);
-            }
+        if (!SessionCleanup->Continue(ctx)) {
+            ScheduleContinuation(ctx);
+            return;
         }
-    } else if (!DeferredActions.empty()) {
+        const auto consumerName = SessionCleanup->GetConsumerName();
+        const bool discard = SessionCleanup->DiscardsConsumer();
+        SessionCleanup.reset();
+        auto* consumer = GetConsumer(consumerName);
+        Y_ENSURE(consumer && consumer->Sessions.empty() == discard);
+        if (discard) {
+            Notify(consumerName, NKikimrPQ::TEvBalancingSubscribeNotify::FREE, ctx);
+            Consumers.erase(consumerName);
+        } else {
+            consumer->ScheduleBalance(ctx);
+        }
+    }
+
+    // Replay in arrival order under the same budget, until a replay starts a new cleanup.
+    const auto deadline = TMonotonic::Now() + TDuration::MilliSeconds(1);
+    for (size_t done = 0; !SessionCleanup && !DeferredActions.empty() && done < TSessionCleanup::BatchSize; ++done) {
         auto action = std::move(DeferredActions.front());
         DeferredActions.pop_front();
         if (auto* ev = std::get_if<TAutoPtr<IEventHandle>>(&action)) {
-            TopicActor.ProcessWorkEvent(*ev, ctx);
+            if ((*ev)->GetTypeRewrite() == TEvPQ::TEvReadingPartitionStatusRequest::EventType) {
+                Handle(*reinterpret_cast<TEvPQ::TEvReadingPartitionStatusRequest::TPtr*>(ev), ctx);
+            } else {
+                TopicActor.ProcessWorkEvent(*ev, ctx);
+            }
         } else {
             ApplyPendingStats(std::get<TPendingUpdates>(action), ctx);
+        }
+        if (TMonotonic::Now() >= deadline) {
+            break;
         }
     }
     if (SessionCleanup || !DeferredActions.empty()) {

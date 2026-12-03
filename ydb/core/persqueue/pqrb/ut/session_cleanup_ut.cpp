@@ -89,6 +89,19 @@ private:
     size_t AllowedBatches = 0;
 };
 
+void ReRegister(TScaleEnv& env, const TActorId& pipe, const TString& session, const TString& consumer,
+        const TVector<ui32>& groups = {}) {
+    auto request = MakeHolder<TEvPersQueue::TEvRegisterReadSession>();
+    request->Record.SetSession(session);
+    request->Record.SetClientId(consumer);
+    ActorIdToProto(pipe, request->Record.MutablePipeClient());
+    for (auto g : groups) {
+        request->Record.AddGroups(g);
+    }
+    env.tc.Runtime->SendToPipe(env.tc.BalancerTabletId, env.tc.Edge, request.Release(), 0,
+        GetPipeConfigWithRetries(), pipe);
+}
+
 } // namespace
 
 Y_UNIT_TEST_SUITE(TPqrbSessionCleanup) {
@@ -346,6 +359,49 @@ Y_UNIT_TEST(RebootWithPendingContinuationDoesNotReuseCleanupState) {
     auto info = env.SessionsInfo();
     UNIT_ASSERT_VALUES_EQUAL(info->Record.ReadSessionsSize(), 1u);
     UNIT_ASSERT_VALUES_EQUAL(info->Record.GetReadSessions(0).GetSession(), TString("replacement"));
+}
+
+Y_UNIT_TEST(ReRegisterOnSamePipeKeepsCommonSessionOrderConsistent) {
+    constexpr ui32 partitions = 8;
+    TScaleEnv env(NKikimrPQ::TPQTabletConfig::DISABLED);
+    env.CreateParents(partitions);
+    const auto pipe = env.RegisterSession("first");
+    env.RegisterSession("second");
+    WaitBalancerReady(env.tc);
+
+    // Renaming and then switching to groups must neither corrupt the ordered set
+    // nor leave the session counted as common after it is gone.
+    ReRegister(env, pipe, "renamed", "user");
+    env.Pump();
+    ReRegister(env, pipe, "renamed", "user", {1});
+    env.Pump();
+    env.DisconnectSession("first");
+    env.Pump();
+
+    env.RegisterSession("third");
+    env.DisconnectSession("second");
+    env.Pump();
+    for (ui32 partition = 0; partition < partitions; ++partition) {
+        env.AssertLocked(partition, "third");
+    }
+}
+
+Y_UNIT_TEST(ReRegisterOnSamePipeForAnotherConsumerIsRejected) {
+    TScaleEnv env(NKikimrPQ::TPQTabletConfig::DISABLED);
+    env.CreateParents(2);
+    const auto pipe = env.RegisterSession("first");
+    WaitBalancerReady(env.tc);
+
+    ReRegister(env, pipe, "first", "another");
+    auto error = env.tc.Runtime->GrabEdgeEvent<TEvPersQueue::TEvError>(TDuration::Seconds(5));
+    UNIT_ASSERT(error);
+    UNIT_ASSERT_EQUAL(error->Record.GetCode(), NPersQueue::NErrorCode::BAD_REQUEST);
+
+    env.DisconnectSession("first");
+    env.Pump();
+    env.RegisterSession("second");
+    env.AssertLocked(0, "second");
+    env.AssertLocked(1, "second");
 }
 
 } // Y_UNIT_TEST_SUITE(TPqrbSessionCleanup)

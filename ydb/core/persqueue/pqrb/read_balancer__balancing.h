@@ -246,6 +246,7 @@ struct TConsumer : TLogPrefix {
 
     void RegisterReadingSession(TSession* session, const TActorContext& ctx);
     void BeginUnregisterReadingSession(TSession& session);
+    void UncountCommonSession(TSession& session);
 
     bool Unlock(const TActorId& sender, ui32 partitionId, const TActorContext& ctx);
 
@@ -304,6 +305,8 @@ struct TSession {
     // Reverse index of TPartitionFamily::SpecialSessions.
     absl::btree_map<size_t, TPartitionFamily*> SpecialFamilies;
     bool Disconnecting = false;
+    // Counted in TConsumer::CommonSessionCount; WithGroups() may change on re-register.
+    bool CountedAsCommon = false;
 
     size_t Order = 0;
 
@@ -325,7 +328,7 @@ public:
 
     // Serialize balancing mutations across cleanup batches, while the tablet keeps
     // serving locations, session descriptions and statistics.
-    bool DeferEvent(TAutoPtr<IEventHandle>& ev);
+    bool DeferEvent(TAutoPtr<IEventHandle>& ev, const TActorContext& ctx);
     void ContinueSessionCleanup(const TActorContext& ctx);
 
     const TString& Topic() const;

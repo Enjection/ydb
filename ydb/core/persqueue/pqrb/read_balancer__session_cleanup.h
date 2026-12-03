@@ -13,6 +13,7 @@ public:
     TSessionCleanup(TConsumer& consumer, std::unique_ptr<TSession> session);
     bool Continue(const TActorContext& ctx);
     const TString& GetConsumerName() const;
+    bool DiscardsConsumer() const { return DiscardConsumer; }
 
 private:
     enum class EPhase {

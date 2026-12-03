@@ -141,7 +141,9 @@ This is a cooperative budget, not a hard handler-duration guarantee.
 While cleanup is in progress, read-balancing mutations and configuration changes
 are queued in arrival order. Partition-statistics updates to the balancing state
 are queued at the point where a statistics round completes; metric collection
-and reporting continue. The queue is replayed one action per continuation.
+and reporting continue. The queue is replayed in arrival order under the same
+budget, stopping early when a replayed disconnect starts the next cleanup.
+The MLP part of a reading-partition status request is applied immediately.
 Locations, topic status, session descriptions, and tablet lifecycle events remain
 serviceable between batches. This preserves the synchronous algorithm's ordering
 without exposing partially cleaned state to subsequent balancing operations.

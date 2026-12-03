@@ -1147,7 +1147,7 @@ STFUNC(TPersQueueReadBalancer::StateWork) {
     auto ctx(ActorContext());
     TMetricsTimeKeeper keeper(ResourceMetrics, ctx);
 
-    if (Balancer->DeferEvent(ev)) {
+    if (Balancer->DeferEvent(ev, ctx)) {
         return;
     }
     ProcessWorkEvent(ev, ctx);

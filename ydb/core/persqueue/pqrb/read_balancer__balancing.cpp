@@ -314,7 +314,11 @@ void TPartitionFamily::Destroy(const TActorContext&) {
 
     ClearSpecialSessions();
     for (auto partitionId : MappedPartitions) {
-        Consumer.PartitionMapping.erase(partitionId);
+        auto it = Consumer.PartitionMapping.find(partitionId);
+        Y_DEBUG_ABORT_UNLESS(it != Consumer.PartitionMapping.end() && it->second == this);
+        if (it != Consumer.PartitionMapping.end() && it->second == this) {
+            Consumer.PartitionMapping.erase(it);
+        }
     }
 
     Consumer.UnreadableFamilies.erase(Id);
@@ -1159,8 +1163,9 @@ TPartitionFamily* TConsumer::FindFamily(ui32 partitionId) {
 void TConsumer::RegisterReadingSession(TSession* session, const TActorContext& ctx) {
     LOG_I("Register reading session", {"debug", session->DebugStr()});
 
-    const auto [_, inserted] = Sessions.try_emplace(session->Pipe, session);
+    Sessions.try_emplace(session->Pipe, session);
     if (session->WithGroups()) {
+        UncountCommonSession(*session);
         for (auto partitionId : session->Partitions) {
             SessionsByPartition[partitionId][session->Pipe] = session;
         }
@@ -1174,13 +1179,13 @@ void TConsumer::RegisterReadingSession(TSession* session, const TActorContext& c
                 FamiliesRequireBalancing[family->Id] = family;
             }
         }
-    } else if (inserted) {
+    } else if (!session->CountedAsCommon) {
+        session->CountedAsCommon = true;
         ++CommonSessionCount;
         WithCommonSessions = true;
-        if (OrderedSessions) {
-            OrderedSessions->insert(session);
-        }
     }
+    // The order key (SessionName) and WithGroups() may change on re-register; rebuild lazily.
+    OrderedSessions.reset();
 }
 
 
@@ -1200,18 +1205,20 @@ bool PartitionHasChildren(const TPartitionGraph& graph, ui32 partitionId) {
     return node && !node->DirectChildren.empty();
 }
 
+void TConsumer::UncountCommonSession(TSession& session) {
+    if (session.CountedAsCommon) {
+        session.CountedAsCommon = false;
+        Y_ENSURE(CommonSessionCount);
+        --CommonSessionCount;
+        WithCommonSessions = CommonSessionCount != 0;
+    }
+}
+
 void TConsumer::BeginUnregisterReadingSession(TSession& session) {
     session.Disconnecting = true;
     Sessions.erase(session.Pipe);
-    if (!session.WithGroups()) {
-        if (OrderedSessions) {
-            OrderedSessions->erase(&session);
-        }
-        if (CommonSessionCount) {
-            --CommonSessionCount;
-        }
-        WithCommonSessions = CommonSessionCount != 0;
-    }
+    UncountCommonSession(session);
+    OrderedSessions.reset();
 }
 
 bool TConsumer::Unlock(const TActorId& sender, ui32 partitionId, const TActorContext& ctx) {
@@ -2118,6 +2125,13 @@ void TBalancer::Handle(TEvPersQueue::TEvRegisterReadSession::TPtr& ev, const TAc
     }
 
     auto* session = jt->second.get();
+    if (!session->ClientId.empty() && session->ClientId != consumerName) {
+        auto response = std::make_unique<TEvPersQueue::TEvError>();
+        response->Record.SetCode(NPersQueue::NErrorCode::BAD_REQUEST);
+        response->Record.SetDescription(TStringBuilder() << "pipe is already registered for consumer \"" << session->ClientId << "\"");
+        ctx.Send(ev->Sender, std::move(response));
+        return;
+    }
     session->ClientId = r.GetClientId();
     session->SessionName = r.GetSession();
     session->Sender = ev->Sender;
