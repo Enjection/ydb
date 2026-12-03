@@ -932,7 +932,7 @@ void TController::StartSchemaChangeTargetFlush(const std::pair<ui64, ui64>& key,
         return;
     }
 
-    if (!target || SchemaTargetFlushes.contains(writeTxId)) {
+    if (!target || SchemaTargetFlushes.contains(writeTxId) || AbandonedSchemaTargetFlushes.contains(writeTxId)) {
         return;
     }
 
@@ -948,6 +948,7 @@ void TController::StopSchemaChangeTargetFlush(const std::pair<ui64, ui64>& key) 
 
     for (auto it = SchemaTargetFlushes.begin(); it != SchemaTargetFlushes.end();) {
         if (it->second == key) {
+            AbandonedSchemaTargetFlushes.insert(it->first);
             SchemaTargetFlushes.erase(it++);
         } else {
             ++it;

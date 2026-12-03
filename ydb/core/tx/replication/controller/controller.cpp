@@ -241,6 +241,7 @@ void TController::Reset() {
     SchemaBarriers.clear();
     DeferredAlters.clear();
     SchemaTargetFlushes.clear();
+    AbandonedSchemaTargetFlushes.clear();
     ActiveSchemaTargetFlush.reset();
     IndexBuilds.clear();
     IndexBuildProgress.clear();
