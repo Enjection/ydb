@@ -182,6 +182,7 @@ public:
         {
             // The controller fell back to the fixed set of targets.
             alterData->Description.MutableConfig()->MutableSchemaSync()->SetEnabled(false);
+            alterData->Description.MutableConfig()->MutableSchemaSync()->ClearFollowTopics();
             context.SS->PersistReplicationAlter(db, txState->TargetPathId, *alterData);
         }
 
