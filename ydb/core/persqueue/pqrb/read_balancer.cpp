@@ -1147,7 +1147,17 @@ STFUNC(TPersQueueReadBalancer::StateWork) {
     auto ctx(ActorContext());
     TMetricsTimeKeeper keeper(ResourceMetrics, ctx);
 
+    if (Balancer->DeferEvent(ev)) {
+        return;
+    }
+    ProcessWorkEvent(ev, ctx);
+}
+
+void TPersQueueReadBalancer::ProcessWorkEvent(TAutoPtr<IEventHandle>& ev, const TActorContext& ctx) {
     switch (ev->GetTypeRewrite()) {
+        case TEvPQ::TEvContinueReadSessionCleanup::EventType:
+            Balancer->ContinueSessionCleanup(ctx);
+            break;
         HFunc(TEvents::TEvWakeup, HandleWakeup);
         HFunc(TEvPersQueue::TEvGetPartitionIdForWrite, Handle);
         HFunc(TEvPersQueue::TEvUpdateBalancerConfig, Handle);
