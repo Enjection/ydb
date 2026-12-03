@@ -255,6 +255,7 @@ struct TEvPQ {
         EvReplicationDataAck,
         EvPersistDone,
         EvEmitHeartbeat,
+        EvContinueReadSessionCleanup,
         EvEnd,
     };
 
@@ -1425,6 +1426,10 @@ struct TEvPQ {
             error->SetService(service);
             error->SetTimestamp(timestamp.Seconds());
         }
+    };
+
+    struct TEvContinueReadSessionCleanup
+        : TEventLocal<TEvContinueReadSessionCleanup, EvContinueReadSessionCleanup> {
     };
 
     struct TEvBalanceConsumer : TEventLocal<TEvBalanceConsumer, EvBalanceConsumer> {
