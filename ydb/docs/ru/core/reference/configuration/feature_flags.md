@@ -97,3 +97,5 @@ feature_flags:
 | `enable_user_attributes_in_topic_query`                  | [Пользовательские атрибуты сообщений](../../concepts/query_execution/topics.md#system-metadata) в запросах к топикам через `__ydb_user_attributes` |
 | `enable_stable_node_names`                               | Включение [стабильных имен динамических узлов](node_broker_config.md) |
 | `enable_alter_database_create_hive_first`                | Создание отдельного Hive для системных таблеток базы при создании базы данных |
+| `enable_async_replication_schema_changes`                | Передача [изменений столбцов](../../concepts/async-replication.md#restrictions) исходных таблиц в реплики при асинхронной репликации |
+| `enable_async_replication_schema_sync`                   | [Синхронизация схемы](../../concepts/async-replication.md#schema-sync) при асинхронной репликации: таблицы, созданные и удаленные в источнике, создаются и удаляются в приемнике |

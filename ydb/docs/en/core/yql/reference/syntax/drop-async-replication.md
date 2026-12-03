@@ -14,7 +14,7 @@ DROP ASYNC REPLICATION <name> [CASCADE]
 ### Parameters
 
 * `name` — the name of the asynchronous replication instance.
-* `CASCADE` — cascaded deletion of the replicas that were created for a given asynchronous replication instance.
+* `CASCADE` — cascaded deletion of the replicas that were created for a given asynchronous replication instance. For a replication with [schema synchronization](../../../concepts/async-replication.md#schema-sync), this includes the replicas of tables that joined the replication later.
 
 ## Examples {#examples}
 

@@ -97,3 +97,5 @@ feature_flags:
 | `enable_user_attributes_in_topic_query` | [User-defined message attributes](../../concepts/query_execution/topics.md#system-metadata) in topic queries via `__ydb_user_attributes` |
 | `enable_stable_node_names` | Enabling [stable names for dynamic nodes](node_broker_config.md) |
 | `enable_alter_database_create_hive_first` | Creating a dedicated Hive for a database's system tablets when the database is created |
+| `enable_async_replication_schema_changes` | Passing [column changes](../../concepts/async-replication.md#restrictions) of source tables to replicas in asynchronous replication |
+| `enable_async_replication_schema_sync` | [Schema synchronization](../../concepts/async-replication.md#schema-sync) in asynchronous replication: tables created and dropped in the source are created and dropped in the target |

@@ -245,6 +245,12 @@ public:
             }
         }
 
+        if (IsSchemaSync(replication->GetConfig())) {
+            auto& schemaSync = *Result->Record.MutableSchemaSync();
+            schemaSync.SetEnabled(true);
+            replication->GetSchemaSync().Serialize(schemaSync);
+        }
+
         using TInitialScanProgress = NYdb::NTable::TChangefeedDescription::TInitialScanProgress;
         std::optional<TInitialScanProgress> totalScanProgress;
 

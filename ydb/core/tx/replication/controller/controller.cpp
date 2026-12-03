@@ -80,6 +80,8 @@ STFUNC(TController::StateWork) {
         HFunc(TEvController::TEvDescribeReplication, Handle);
         HFunc(TEvPrivate::TEvDropReplication, Handle);
         HFunc(TEvPrivate::TEvDiscoveryTargetsResult, Handle);
+        HFunc(TEvPrivate::TEvSchemaRoundResult, Handle);
+        HFunc(TEvPrivate::TEvRunSchemaSyncRound, Handle);
         HFunc(TEvPrivate::TEvAssignStreamName, Handle);
         HFunc(TEvPrivate::TEvCreateStreamResult, Handle);
         HFunc(TEvPrivate::TEvDropStreamResult, Handle);
@@ -239,6 +241,7 @@ void TController::Reset() {
     SchemaBarriers.clear();
     DeferredAlters.clear();
     SchemaTargetFlushes.clear();
+    AbandonedSchemaTargetFlushes.clear();
     ActiveSchemaTargetFlush.reset();
     IndexBuilds.clear();
     IndexBuildProgress.clear();
@@ -262,13 +265,27 @@ bool TController::HasPendingAlter(ui64 replicationId) const {
     }
 
     const auto replication = Find(replicationId);
-    return replication
-        && replication->GetDesiredState() == TReplication::EState::Done
-        && AnyOf(IndexBuilds, [replicationId](const auto& item) {
+    if (!replication || replication->GetDesiredState() != TReplication::EState::Done) {
+        return false;
+    }
+    if (AnyOf(IndexBuilds, [replicationId](const auto& item) {
             return item.first.first == replicationId
                 && item.second.GetPhase() != NKikimrReplication::TIndexBuildState::READY
                 && item.second.GetPhase() != NKikimrReplication::TIndexBuildState::CANCELLED;
-        });
+        }))
+    {
+        return true;
+    }
+    // DONE stops Progress, so a schema-sync removal must finish first.
+    return AnyOf(replication->GetTargets(), [&](const auto* target) {
+        return IsSchemaSyncRemoval(*replication, *target) && target->GetDstState() != TReplication::EDstState::Error;
+    });
+}
+
+void TController::MaybeResumeDeferredAlter(ui64 replicationId, const TActorContext& ctx) {
+    if (DeferredAlters.contains(replicationId) && !HasPendingAlter(replicationId)) {
+        ctx.Send(ctx.SelfID, new TEvPrivate::TEvResumeDeferredAlter(replicationId));
+    }
 }
 
 void TController::Handle(TEvController::TEvCreateReplication::TPtr& ev, const TActorContext& ctx) {
@@ -311,6 +328,23 @@ void TController::Handle(TEvPrivate::TEvDiscoveryTargetsResult::TPtr& ev, const 
     YDB_LOG_TRACE_CTX(ctx, "Handle",
         {"ev", ev->Get()->ToString()});
     RunTxDiscoveryTargetsResult(ev, ctx);
+}
+
+void TController::Handle(TEvPrivate::TEvSchemaRoundResult::TPtr& ev, const TActorContext& ctx) {
+    YDB_LOG_TRACE_CTX(ctx, "Handle",
+        {"ev", ev->Get()->ToString()});
+    RunTxSchemaSyncRoundResult(ev, ctx);
+}
+
+void TController::Handle(TEvPrivate::TEvRunSchemaSyncRound::TPtr& ev, const TActorContext& ctx) {
+    if (auto replication = Find(ev->Get()->ReplicationId)) {
+        if (ev->Get()->Request) {
+            replication->RequestSchemaRound();
+        } else {
+            replication->OnSchemaRoundTimer();
+        }
+        replication->Progress(ctx);
+    }
 }
 
 void TController::Handle(TEvPrivate::TEvAssignStreamName::TPtr& ev, const TActorContext& ctx) {
@@ -861,7 +895,7 @@ bool TController::IsValidWorker(const TWorkerId& id) const {
     }
 
     auto* target = replication->FindTarget(id.TargetId());
-    if (!target) {
+    if (!target || replication->IsTargetHeld(id.TargetId())) {
         return false;
     }
 

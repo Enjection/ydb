@@ -25,6 +25,8 @@ ALTER ASYNC REPLICATION <name> SET (option = value [, ...])
 
   {% include [x](_includes/async_replication_authentification.md) %}
 
+Для репликации с [синхронизацией схемы](../../../concepts/async-replication.md#schema-sync) изменение эндпоинта или базы-источника запрещено: каждая таблица другой базы выглядела бы как удаленная и созданная заново, и её реплика была бы удалена. Учетные данные изменять можно.
+
 ## Примеры {#examples}
 
 Следующий запрос запускает репликацию после [импорта первоначальных данных](../../../devops/async-replication-initial-sync.md#import):
