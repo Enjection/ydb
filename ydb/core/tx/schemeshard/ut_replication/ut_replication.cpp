@@ -891,6 +891,7 @@ Y_UNIT_TEST_SUITE(TReplicationTests) {
 
         TestCreateReplication(runtime, ++txId, "/MyRoot", SchemaSyncScheme("Synced"));
         env.TestWaitNotification(runtime, txId);
+        UNIT_ASSERT(IsFollowTopicsStored(runtime, "/MyRoot/Synced"));
 
         auto internalAlter = [&](const TString& body, TVector<TExpectedResult> expected) {
             auto* request = AlterReplicationRequest(++txId, "/MyRoot", "Name: \"Synced\" " + body);
@@ -911,6 +912,7 @@ Y_UNIT_TEST_SUITE(TReplicationTests) {
         auto check = [&] {
             const auto config = DescribeReplicationConfig(runtime, "/MyRoot/Synced");
             UNIT_ASSERT(!config.GetSchemaSync().GetEnabled());
+            UNIT_ASSERT(!config.GetSchemaSync().HasFollowTopics());
         };
         check();
         RebootTablet(runtime, TTestTxConfig::SchemeShard, runtime.AllocateEdgeActor());

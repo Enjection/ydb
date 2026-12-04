@@ -490,7 +490,9 @@ public:
         }
 
         if (schemaSyncFallback && alterData->Description.GetConfig().HasSchemaSync()) {
-            alterData->Description.MutableConfig()->MutableSchemaSync()->SetEnabled(false);
+            auto& schemaSync = *alterData->Description.MutableConfig()->MutableSchemaSync();
+            schemaSync.SetEnabled(false);
+            schemaSync.ClearFollowTopics();
         }
 
         if (op.HasConfig()) {
