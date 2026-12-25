@@ -517,14 +517,33 @@ TVector<ISubOperation::TPtr> CreateDropIndex(TOperationId nextId, const TTxTrans
         if (it->second->Type == NKikimrSchemeOp::EIndexTypeLocalBloomFilter) {
             droppedPrefixLens.push_back(it->second->IndexKeys.size());
         } else if (context.SS->IsUnresolvedLocalIndex(indexPath.Base()->PathId)) {
-            // Prefix unknown: only the last unresolved index takes the unclaimed ones, never another's filter
+            const auto unclaimed = UnclaimedPrefixLengths(mainTablePath, context);
             const auto unresolved = CountIf(mainTablePath.Base()->GetChildren(), [&](const auto& child) {
                 return context.SS->IsUnresolvedLocalIndex(child.second) && !context.SS->PathsById.at(child.second)->PlannedToDrop();
             });
-            if (unresolved == 1) {
-                droppedPrefixLens = UnclaimedPrefixLengths(mainTablePath, context);
+            if (dropOperation.HasBloomPrefixLength()) {
+                const ui32 len = dropOperation.GetBloomPrefixLength();
+                if (len && !IsIn(unclaimed, len)) {
+                    return {CreateReject(nextId, NKikimrScheme::StatusInvalidParameter, TStringBuilder()
+                        << "No unclaimed Bloom filter prefix of length " << len << " on table " << mainTablePath.PathString())};
+                }
+                if (len) {
+                    droppedPrefixLens.push_back(len);
+                }
+            } else if (unclaimed.size() == 1 && unresolved == 1) {
+                droppedPrefixLens = unclaimed;
+            } else if (!unclaimed.empty()) {
+                // Never guess: the other prefixes may be another index's or configured independently
+                return {CreateReject(nextId, NKikimrScheme::StatusPreconditionFailed, TStringBuilder()
+                    << "Index " << indexPath.LeafName() << " lost its metadata; its Bloom filter cannot be identified,"
+                    << " the index cannot be dropped yet: specify BloomPrefixLength (0 if it owns none)")};
             }
         }
+    }
+
+    if (dropOperation.HasBloomPrefixLength() && !context.SS->IsUnresolvedLocalIndex(indexPath.Base()->PathId)) {
+        return {CreateReject(nextId, NKikimrScheme::StatusInvalidParameter,
+            "BloomPrefixLength applies only to an index that lost its metadata")};
     }
 
     TVector<ISubOperation::TPtr> result;

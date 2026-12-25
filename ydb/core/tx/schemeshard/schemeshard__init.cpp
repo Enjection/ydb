@@ -225,7 +225,8 @@ struct TSchemeShard::TTxInit : public TTransactionBase<TSchemeShard> {
             {
                 continue;
             }
-            item.Bloom = RecoverPrefixBloomIndex(item.Index, item.Parent, recoveredVersion);
+            // Above the Invalid placeholder an earlier boot may have published
+            item.Bloom = RecoverPrefixBloomIndex(item.Index, item.Parent, recoveredVersion + 1);
         }
 
         THashSet<TPathId> tablesToClean;
