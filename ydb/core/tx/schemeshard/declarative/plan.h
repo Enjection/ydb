@@ -87,6 +87,9 @@ inline TVector<ISubOperation::TPtr> BuildParts(TPlanned planned, TOperationId id
         if (refusal->DropTxId) {
             response->SetPathDropTxId(ui64(refusal->DropTxId));
         }
+        if (refusal->CreateTxId) {
+            response->SetPathCreateTxId(ui64(refusal->CreateTxId));
+        }
         return {CreateReject(id, std::move(response))};
     }
     return std::get<TRequestPlan>(planned).Build(id);

@@ -107,6 +107,14 @@ struct TAlterKesus {
         }
     }
 
+    static std::optional<TRefusal> CheckRequest(const TCheckContext& c) {
+        const auto& alter = c.Tx.GetKesus();
+        if (!alter.HasName() && !alter.HasPathId()) {
+            return TRefusal{NKikimrScheme::StatusInvalidParameter, "Neither kesus name nor pathId in Kesus"};
+        }
+        return std::nullopt;
+    }
+
     static TChecked<> Check(const TCheckContext& c) {
         const auto& alter = c.Tx.GetKesus();
         if (alter.HasKesusTabletId() || alter.HasVersion()) {

@@ -31,6 +31,8 @@ SRCS(
     ut_tiering_policy_ranges.cpp
     ut_tiering_channels.cpp
     ut_commit_redo_limit.cpp
+    ut_gauges.cpp
+    ut_refusals.cpp
     ut_database_schema_version.cpp
     ut_db_ref_map.cpp
     ut_copy_table_proposals.cpp

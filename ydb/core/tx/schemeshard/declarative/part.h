@@ -29,6 +29,7 @@ struct TRefusal {
     TString Reason;
     TPathId PathId = InvalidPathId; // told to the client, for example when the object is there already
     TTxId DropTxId = InvalidTxId; // told to the client by a planner: the object is being dropped already
+    TTxId CreateTxId = InvalidTxId; // told to the client: it can wait for the end of the creation
 
     static TRefusal From(const TPath::TChecker& checks) {
         return {checks.GetStatus(), checks.GetError(), InvalidPathId, InvalidTxId};

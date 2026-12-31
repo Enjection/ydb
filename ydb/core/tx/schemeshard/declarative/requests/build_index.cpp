@@ -352,6 +352,15 @@ TRefused CheckBuiltTable(const TPlanContext& c, const TPath& table, const TConfi
     return std::nullopt;
 }
 
+TRefused CheckBuiltIndex(const TPath& index) {
+    const auto checks = index.Check();
+    checks
+        .IsResolved()
+        .NotDeleted()
+        .IsTableIndex();
+    return checks ? std::nullopt : std::make_optional(TRefusal::From(checks));
+}
+
 template <class TConfig>
 TTxTransaction FinalizeTask(const TPlanContext& c, const TPath& table, const TConfig& config, bool twoSnapshots) {
     auto tx = Part(c, table.Parent(), NKikimrSchemeOp::ESchemeOpFinalizeBuildIndexMainTable);
@@ -386,6 +395,9 @@ TPlanned PlanApplyBuild(const TPlanContext& c) {
     }
 
     const auto index = table.Child(config.GetIndexName());
+    if (auto refusal = CheckBuiltIndex(index)) {
+        return *refusal;
+    }
     index->PathId.ToProto(finalize.MutableFinalizeBuildIndexMainTable()->MutableOutcome()->MutableApply()->MutableIndexPathId());
     plan.Add(DECL_PART(CreateFinalizeBuildIndexMainTable), finalize);
 
@@ -469,6 +481,9 @@ TPlanned PlanCancelBuild(const TPlanContext& c) {
     }
 
     const auto index = table.Child(config.GetIndexName());
+    if (auto refusal = CheckBuiltIndex(index)) {
+        return *refusal;
+    }
     index->PathId.ToProto(finalize.MutableFinalizeBuildIndexMainTable()->MutableOutcome()->MutableCancel()->MutableIndexPathId());
     plan.Add(DECL_PART(CreateFinalizeBuildIndexMainTable), finalize);
     if (auto refusal = PlanDrop(plan, index, {.Internal = c.Tx.GetInternal(), .Guard = &c.Tx.GetLockGuard()})) {

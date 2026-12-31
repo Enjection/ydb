@@ -83,6 +83,7 @@ struct TCreateLock {
                 auto refusal = TRefusal::From(checks);
                 if (c.Target.IsResolved()) {
                     refusal.PathId = c.Target->PathId;
+                    refusal.CreateTxId = c.Target->CreateTxId;
                 }
                 return refusal;
             }
@@ -144,6 +145,7 @@ struct TDropLock {
                 auto refusal = TRefusal::From(checks);
                 if (c.Target.IsResolved()) {
                     refusal.PathId = c.Target->PathId;
+                    refusal.CreateTxId = c.Target->CreateTxId;
                 }
                 return refusal;
             }

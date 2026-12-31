@@ -19,14 +19,14 @@ struct TCreateBackupCollection {
     using TObject = TBackupCollectionInfo;
     using TSteps = TChain<NStep::TPlan<>, NStep::TDone>;
 
-    // The name can be an absolute path.
+    // The name can be an absolute path. A single part stays as it is: a slash at an end is not a valid name.
     static void Resolve(TCheckContext& c) {
         const auto& name = c.Tx.GetCreateBackupCollection().GetName();
         const TPathSplitUnix split(name);
         c.Parent = split.IsAbsolute && split.size() > 1
             ? c.Resolve("/" + JoinRange("/", split.begin(), split.end() - 1))
             : c.Resolve(c.Tx.GetWorkingDir());
-        c.Target = c.Parent.Child(split.empty() ? name : TString(split.back()));
+        c.Target = c.Parent.Child(split.size() > 1 ? TString(split.back()) : name);
     }
 
     static std::optional<TRefusal> CheckRequest(const TCheckContext& c) {

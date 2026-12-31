@@ -190,6 +190,12 @@ class TDeclared final : public TSubOperation {
         }
     }
 
+    static void NameTarget(const TPath& target, TProposeResponse& result) {
+        if (target.IsResolved() && !target.IsDeleted()) {
+            result.SetPathId(target.Base()->PathId.LocalPathId);
+        }
+    }
+
     // Tells the client which object stands in the way.
     static void DescribeTarget(const TPath& target, TProposeResponse& result) {
         if (!target.IsResolved()) {
@@ -266,16 +272,21 @@ public:
         auto checked = RunCheck<TPart>(check, Options);
         if (const auto* refusal = std::get_if<TRefusal>(&checked)) {
             result->SetError(refusal->Status, refusal->Reason);
+            NameTarget(check.Target, *result);
             if (refusal->PathId) {
                 result->SetPathId(refusal->PathId.LocalPathId);
             }
             if (refusal->DropTxId) {
                 result->SetPathDropTxId(ui64(refusal->DropTxId));
             }
+            if (refusal->CreateTxId) {
+                result->SetPathCreateTxId(ui64(refusal->CreateTxId));
+            }
             return result;
         }
         if (TString error; !context.SS->CheckApplyIf(Transaction, error)) {
             result->SetError(NKikimrScheme::StatusPreconditionFailed, error);
+            NameTarget(check.Target, *result);
             return result;
         }
         auto& data = std::get<TData>(checked);

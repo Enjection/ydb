@@ -17,7 +17,11 @@ using TSchema = NKikimrSchemeOp::TTableDescription;
 
 // A sequence that a dropped column takes its values from goes with it, if it lives inside the table.
 void DropOwnedSequences(TRequestPlan& plan, const TPlanContext& c, const TPath& table) {
-    const auto& columns = c.SS.Tables.at(table->PathId)->Columns;
+    const auto* info = c.SS.Tables.FindPtr(table->PathId);
+    if (!info) { // a dropped table, or the target of a running rename: the alter part refuses
+        return;
+    }
+    const auto& columns = (*info)->Columns;
     for (const auto& dropped : c.Tx.GetAlterTable().GetDropColumns()) {
         const auto found = FindIf(columns, [&](const auto& item) {
             return item.second.Name == dropped.GetName() && !item.second.IsDropped();
