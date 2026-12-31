@@ -326,6 +326,12 @@ void TMemoryChanges::UnDo(TSchemeShard* ss) {
     }
     SubDomains.clear();
 
+    while (DomainUndo) {
+        const auto& [id, undo] = DomainUndo.top();
+        undo(*ss->SubDomains.at(id));
+        DomainUndo.pop();
+    }
+
     while (ReplicationSourceCleanups) {
         const auto& [id, policy] = ReplicationSourceCleanups.top();
         auto* txState = ss->FindTx(id);
@@ -456,6 +462,11 @@ void TMemoryChanges::UnDo(TSchemeShard* ss) {
         const auto& [id, elem] = TestShardSets.top();
         ss->TestShardSets.RestoreMembershipWithoutRefcount(id, elem);
         TestShardSets.pop();
+    }
+
+    while (OtherUndo) {
+        OtherUndo.top()(ss);
+        OtherUndo.pop();
     }
 
 #ifndef NDEBUG

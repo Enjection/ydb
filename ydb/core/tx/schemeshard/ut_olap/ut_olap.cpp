@@ -2068,6 +2068,74 @@ Y_UNIT_TEST_SUITE(TOlap) {
         }
     }
 
+    Y_UNIT_TEST(InStoreAltersKeepOrderAfterReboot) {
+        TTestBasicRuntime runtime;
+        TTestEnv env(runtime);
+        ui64 txId = 100;
+
+        TestCreateOlapStore(runtime, ++txId, "/MyRoot", R"(
+            Name: "OlapStore"
+            ColumnShardCount: 1
+            SchemaPresets {
+                Name: "default"
+                Schema {
+                    Columns { Name: "ts" Type: "Timestamp" NotNull: true }
+                    KeyColumnNames: "ts"
+                }
+            }
+        )");
+        env.TestWaitNotification(runtime, txId);
+        for (const TString name : {"First", "Second"}) {
+            TestCreateColumnTable(runtime, ++txId, "/MyRoot/OlapStore", TStringBuilder() << R"(
+                Name: ")" << name << R"("
+                ColumnShardCount: 1
+            )");
+            env.TestWaitNotification(runtime, txId);
+        }
+
+        const ui64 storeTxId = ++txId;
+        const ui64 firstTxId = ++txId;
+        const ui64 secondTxId = ++txId;
+        const auto proposalOf = [](ui64 id) {
+            return [id](const TEvColumnShard::TEvProposeTransaction::TPtr& ev) {
+                return ev->Get()->Record.GetTxId() == id;
+            };
+        };
+        TBlockEvents<TEvColumnShard::TEvProposeTransaction> store(runtime, proposalOf(storeTxId));
+        TBlockEvents<TEvColumnShard::TEvProposeTransaction> first(runtime, proposalOf(firstTxId));
+        TBlockEvents<TEvColumnShard::TEvProposeTransaction> second(runtime, proposalOf(secondTxId));
+        const auto alterTable = [&](ui64 id, const TString& name) {
+            TestAlterColumnTable(runtime, id, "/MyRoot/OlapStore", TStringBuilder() << R"(
+                Name: ")" << name << R"("
+                AlterTtlSettings {
+                    Enabled { ColumnName: "ts" ColumnUnit: UNIT_AUTO ExpireAfterSeconds: 300 }
+                }
+            )");
+        };
+
+        TestAlterOlapStore(runtime, storeTxId, "/MyRoot", R"(
+            Name: "OlapStore"
+            AlterSchemaPresets {
+                Name: "default"
+                AlterSchema { AddColumns { Name: "data" Type: "Utf8" } }
+            }
+        )");
+        alterTable(firstTxId, "First");
+        RebootTablet(runtime, TTestTxConfig::SchemeShard, runtime.AllocateEdgeActor());
+        alterTable(secondTxId, "Second");
+
+        store.Stop().Unblock();
+        env.TestWaitNotification(runtime, storeTxId);
+        runtime.WaitFor("proposal of the first table", [&]() { return !first.empty(); });
+        env.SimulateSleep(runtime, TDuration::Seconds(5));
+        UNIT_ASSERT_C(second.empty(), "The second table did not wait for the first one");
+
+        first.Stop().Unblock();
+        env.TestWaitNotification(runtime, firstTxId);
+        second.Stop().Unblock();
+        env.TestWaitNotification(runtime, secondTxId);
+    }
+
     Y_UNIT_TEST(InStoreTtlAlterDuringStoreAlter, EInStoreSchemaChange, EInStoreAlterReboot) {
         const auto schemaChange = Arg<0>();
         const bool reboot = Arg<1>() == EInStoreAlterReboot::WithReboot;

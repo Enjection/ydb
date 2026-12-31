@@ -174,6 +174,10 @@ void TStorageChanges::Apply(TSchemeShard* ss, NTabletFlatExecutor::TTransactionC
     for (const auto& pId : TestShardSets) {
         ss->PersistTestShardSet(db, pId);
     }
+
+    for (const auto& write : OnAccept) {
+        write(ss, db);
+    }
 }
 
 }

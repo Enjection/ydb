@@ -132,119 +132,91 @@ SRCS(
     schemeshard__monitoring.h
     schemeshard__notify.cpp
     schemeshard__op_traits.h
+    declarative/changes.cpp
+    declarative/facts.cpp
+    declarative/ops/backup_collection.cpp
+    declarative/ops/backup_control.cpp
+    declarative/ops/blob_depot.cpp
+    declarative/ops/block_store_volume.cpp
+    declarative/ops/cdc_stream.cpp
+    declarative/ops/column_store.cpp
+    declarative/ops/column_table.cpp
+    declarative/ops/copy_table.cpp
+    declarative/ops/copy_table_proposals.cpp
+    declarative/ops/directory.cpp
+    declarative/ops/drop_backup_collection.cpp
+    declarative/ops/external_data_source.cpp
+    declarative/ops/external_table.cpp
+    declarative/ops/file_store.cpp
+    declarative/ops/index.cpp
+    declarative/ops/index_build.cpp
+    declarative/ops/kesus.cpp
+    declarative/ops/local_index.cpp
+    declarative/ops/lock.cpp
+    declarative/ops/move_table.cpp
+    declarative/ops/path_state.cpp
+    declarative/ops/replication.cpp
+    declarative/ops/resource_pool.cpp
+    declarative/ops/rtmr_volume.cpp
+    declarative/ops/secret.cpp
+    declarative/ops/sequence.cpp
+    declarative/ops/solomon_volume.cpp
+    declarative/ops/streaming_query.cpp
+    declarative/ops/sysview.cpp
+    declarative/ops/table_alter.cpp
+    declarative/ops/table_backup.cpp
+    declarative/ops/table_create.cpp
+    declarative/ops/table_drop.cpp
+    declarative/ops/table_restore.cpp
+    declarative/ops/test_shard_set.cpp
+    declarative/ops/topic.cpp
+    declarative/ops/topic_messages.cpp
+    declarative/ops/topic_partitions.cpp
+    declarative/ops/user_attributes.cpp
+    declarative/ops/view.cpp
+    declarative/requests/alter_table.cpp
+    declarative/requests/backup_collection.cpp
+    declarative/requests/build_index.cpp
+    declarative/requests/cdc_stream.cpp
+    declarative/requests/column_table.cpp
+    declarative/requests/continuous_backup.cpp
+    declarative/requests/copy_table.cpp
+    declarative/requests/create_indexed_table.cpp
+    declarative/requests/drop_index.cpp
+    declarative/requests/drop_table.cpp
+    declarative/requests/move_index.cpp
+    declarative/requests/move_table.cpp
+    declarative/requests/repair_index_shadow_data.cpp
+    declarative/requests/restore_collection.cpp
+    declarative/requests/truncate_table.cpp
     schemeshard__operation.cpp
     schemeshard_operation_registry.cpp
     schemeshard__operation.h
     schemeshard__op_traits.cpp
-    schemeshard__operation_alter_bsv.cpp
-    schemeshard__operation_alter_cdc_stream.cpp
-    schemeshard__operation_alter_continuous_backup.cpp
-    schemeshard__operation_alter_external_data_source.cpp
-    schemeshard__operation_alter_external_table.cpp
     schemeshard__operation_alter_extsubdomain.cpp
-    schemeshard__operation_alter_fs.cpp
-    schemeshard__operation_alter_kesus.cpp
     schemeshard__operation_alter_login.cpp
-    schemeshard__operation_alter_pq.cpp
-    schemeshard__operation_alter_replication.cpp
-    schemeshard__operation_alter_resource_pool.cpp
-    schemeshard__operation_alter_secret.cpp
-    schemeshard__operation_alter_sequence.cpp
-    schemeshard__operation_alter_solomon.cpp
-    schemeshard__operation_alter_streaming_query.cpp
     schemeshard__operation_alter_subdomain.cpp
-    schemeshard__operation_alter_table.cpp
-    schemeshard__operation_repair_index_shadow_data.cpp
-    schemeshard__operation_alter_user_attrs.cpp
     schemeshard__operation_assign_bsv.cpp
-    schemeshard__operation_backup_backup_collection.cpp
-    schemeshard__operation_backup_incremental_backup_collection.cpp
-    schemeshard__operation_blob_depot.cpp
     schemeshard__operation_cancel_tx.cpp
-    schemeshard__operation_change_path_state.cpp
     schemeshard__operation_common.cpp
     schemeshard__operation_common.h
-    schemeshard__operation_common_bsv.cpp
-    schemeshard__operation_common_cdc_stream.cpp
-    schemeshard__operation_common_external_data_source.cpp
-    schemeshard__operation_common_external_table.cpp
-    schemeshard__operation_common_pq.cpp
-    schemeshard__operation_common_resource_pool.cpp
     schemeshard__operation_common_subdomain.cpp
     schemeshard__operation_common_subdomain.h
-    schemeshard__operation_consistent_copy_tables.cpp
-    schemeshard__operation_copy_sequence.cpp
-    schemeshard__operation_copy_table.cpp
-    schemeshard__operation_create_backup.cpp
-    schemeshard__operation_create_backup_collection.cpp
-    schemeshard__operation_create_full_backup_op.cpp
-    schemeshard__operation_create_bsv.cpp
-    schemeshard__operation_create_cdc_stream.cpp
-    schemeshard__operation_create_continuous_backup.cpp
-    schemeshard__operation_create_external_data_source.cpp
-    schemeshard__operation_create_external_table.cpp
     schemeshard__operation_create_extsubdomain.cpp
-    schemeshard__operation_create_fs.cpp
-    schemeshard__operation_create_kesus.cpp
-    schemeshard__operation_create_lock.cpp
-    schemeshard__operation_create_pq.cpp
-    schemeshard__operation_create_replication.cpp
-    schemeshard__operation_create_resource_pool.cpp
-    schemeshard__operation_create_restore.cpp
-    schemeshard__operation_create_secret.cpp
-    schemeshard__operation_create_restore_incremental_backup.cpp
-    schemeshard__operation_incr_restore_lock_targets.cpp
-    schemeshard__operation_incremental_restore_finalize.cpp
-    schemeshard__operation_create_rtmr.cpp
-    schemeshard__operation_create_sequence.cpp
-    schemeshard__operation_create_solomon.cpp
-    schemeshard__operation_create_streaming_query.cpp
     schemeshard__operation_create_subdomain.cpp
-    schemeshard__operation_create_sysview.cpp
-    schemeshard__operation_create_table.cpp
-    schemeshard__operation_create_test_shard_set.cpp
-    schemeshard__operation_create_view.cpp
     schemeshard__operation_db_changes.cpp
-    schemeshard__operation_drop_backup_collection.cpp
-    schemeshard__operation_drop_bsv.cpp
-    schemeshard__operation_drop_cdc_stream.cpp
-    schemeshard__operation_drop_continuous_backup.cpp
-    schemeshard__operation_drop_external_data_source.cpp
-    schemeshard__operation_drop_external_table.cpp
     schemeshard__operation_drop_extsubdomain.cpp
-    schemeshard__operation_drop_fs.cpp
-    schemeshard__operation_drop_kesus.cpp
-    schemeshard__operation_drop_lock.cpp
-    schemeshard__operation_drop_pq.cpp
-    schemeshard__operation_drop_replication.cpp
-    schemeshard__operation_drop_resource_pool.cpp
-    schemeshard__operation_drop_secret.cpp
-    schemeshard__operation_drop_sequence.cpp
-    schemeshard__operation_drop_solomon.cpp
-    schemeshard__operation_drop_streaming_query.cpp
     schemeshard__operation_drop_subdomain.cpp
-    schemeshard__operation_drop_sysview.cpp
-    schemeshard__operation_drop_test_shard_set.cpp
-    schemeshard__operation_drop_table.cpp
     schemeshard__operation_drop_unsafe.cpp
-    schemeshard__operation_drop_view.cpp
     schemeshard__operation_just_reject.cpp
     schemeshard__operation_memory_changes.cpp
-    schemeshard__operation_mkdir.cpp
     schemeshard__operation_modify_acl.cpp
-    schemeshard__operation_move_sequence.cpp
-    schemeshard__operation_move_table.cpp
-    schemeshard__operation_move_tables.cpp
     schemeshard__operation_part.cpp
     schemeshard__operation_part.h
-    schemeshard__operation_restore_backup_collection.cpp
-    schemeshard__operation_rmdir.cpp
-    schemeshard__operation_rotate_cdc_stream.cpp
     schemeshard__operation_side_effects.cpp
     schemeshard__operation_side_effects.h
     schemeshard__operation_split_merge.cpp
     schemeshard__operation_split_merge.h
-    schemeshard__operation_truncate_table.cpp
     schemeshard__operation_upgrade_subdomain.cpp
     schemeshard__pq_stats.cpp
     schemeshard__publish_to_scheme_board.cpp

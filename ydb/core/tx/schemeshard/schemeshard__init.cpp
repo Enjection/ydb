@@ -1,3 +1,4 @@
+#include "declarative/facts.h"
 #include "schemeshard__backup_collection_common.h"
 #include "schemeshard__root_shred_manager.h"
 #include "schemeshard__tenant_shred_manager.h"
@@ -2292,7 +2293,6 @@ struct TSchemeShard::TTxInit : public TTransactionBase<TSchemeShard> {
                 }
 
                 if (pathIt == Self->PathsById.end() || (pathIt->second->StepCreated != InvalidStepId && !pathIt->second->Dropped())) {
-                    Self->TabletCounters->Simple()[COUNTER_STREAMING_QUERY_COUNT].Add(1);
                     if (const auto& props = streamingQuery->Properties.GetProperties();
                         props.contains("run") && props.at("run") == "true") {
                         Self->TabletCounters->Simple()[COUNTER_RUNNING_STREAMING_QUERY_COUNT].Add(1);
@@ -4231,7 +4231,9 @@ struct TSchemeShard::TTxInit : public TTransactionBase<TSchemeShard> {
                     path->DropTxId = operationId.GetTxId();
                 }
 
-                if (txState.TxType != TTxState::TxSplitTablePartition && txState.TxType != TTxState::TxMergeTablePartition) {
+                // A table of the store can already be in a later operation, the next one waits for it.
+                const bool keepsLastTx = path->IsOlapStore() && path->LastTxId != InvalidTxId;
+                if (txState.TxType != TTxState::TxSplitTablePartition && txState.TxType != TTxState::TxMergeTablePartition && !keepsLastTx) {
                     path->LastTxId = operationId.GetTxId();
                 }
 
@@ -4968,7 +4970,7 @@ struct TSchemeShard::TTxInit : public TTransactionBase<TSchemeShard> {
                 Self->TabletCounters->Simple()[COUNTER_BLOCKSTORE_PARTITION_DIRECT_SHARD_COUNT].Add(1);
                 break;
             case ETabletType::FileStore:
-                Self->TabletCounters->Simple()[COUNTER_FILESTORE_COUNT].Add(1);
+                Self->TabletCounters->Simple()[COUNTER_FILESTORE_SHARD_COUNT].Add(1);
                 break;
             case ETabletType::Kesus:
                 Self->TabletCounters->Simple()[COUNTER_KESUS_SHARD_COUNT].Add(1);
@@ -5005,7 +5007,7 @@ struct TSchemeShard::TTxInit : public TTransactionBase<TSchemeShard> {
                 Self->TabletCounters->Simple()[COUNTER_REPLICATION_CONTROLLER_COUNT].Add(1);
                 break;
             case ETabletType::BlobDepot:
-                Self->TabletCounters->Simple()[COUNTER_BLOB_DEPOT_COUNT].Add(1);
+                Self->TabletCounters->Simple()[COUNTER_BLOB_DEPOT_SHARD_COUNT].Add(1);
                 break;
             case ETabletType::StatisticsAggregator:
                 Self->TabletCounters->Simple()[COUNTER_STATISTICS_AGGREGATOR_COUNT].Add(1);
@@ -5089,36 +5091,16 @@ struct TSchemeShard::TTxInit : public TTransactionBase<TSchemeShard> {
                 Self->TabletCounters->Simple()[COUNTER_STREAM_RESERVED_STORAGE].Add(reserve.Storage);
             }
 
-            if (path->PlannedToDrop()) {
-                continue;
+            // A path is counted until it is dropped, see DropPath and DropNode.
+            if (const auto gauge = NDecl::PathGauge(path->PathType)) {
+                Self->TabletCounters->Simple()[*gauge].Add(1);
+            }
+            if (path->IsRoot() && !path->IsPlainSubDomainRoot()) {
+                Self->TabletCounters->Simple()[COUNTER_SUB_DOMAIN_COUNT].Add(1);
             }
 
-            if (path->IsDirectory()) {
-                Self->TabletCounters->Simple()[COUNTER_DIR_COUNT].Add(1);
-            } else if (path->IsTable()) {
-                Self->TabletCounters->Simple()[COUNTER_TABLE_COUNT].Add(1);
-            } else if (path->IsPQGroup()) {
-                Self->TabletCounters->Simple()[COUNTER_PQ_GROUP_COUNT].Add(1);
-            } if (path->IsSubDomainRoot()) {
-                Self->TabletCounters->Simple()[COUNTER_SUB_DOMAIN_COUNT].Add(1);
-            } if (path->IsExternalSubDomainRoot()) {
-                Self->TabletCounters->Simple()[COUNTER_EXTSUB_DOMAIN_COUNT].Add(1);
-            } else if (path->IsBlockStoreVolume()) {
-                Self->TabletCounters->Simple()[COUNTER_BLOCKSTORE_VOLUME_COUNT].Add(1);
-            } else if (path->IsKesus()) {
-                Self->TabletCounters->Simple()[COUNTER_KESUS_COUNT].Add(1);
-            } else if (path->IsSolomon()) {
-                Self->TabletCounters->Simple()[COUNTER_SOLOMON_VOLUME_COUNT].Add(1);
-            } else if (path->IsOlapStore()) {
-                Self->TabletCounters->Simple()[COUNTER_OLAP_STORE_COUNT].Add(1);
-            } else if (path->IsColumnTable()) {
-                Self->TabletCounters->Simple()[COUNTER_COLUMN_TABLE_COUNT].Add(1);
-            } else if (path->IsSequence()) {
-                Self->TabletCounters->Simple()[COUNTER_SEQUENCE_COUNT].Add(1);
-            } else if (path->IsReplication()) {
-                Self->TabletCounters->Simple()[COUNTER_REPLICATION_COUNT].Add(1);
-            } else if (path->IsExternalTable()) {
-                Self->TabletCounters->Simple()[COUNTER_EXTERNAL_TABLE_COUNT].Add(1);
+            if (path->PlannedToDrop()) {
+                continue;
             }
 
             path->ApplySpecialAttributes();
@@ -6214,7 +6196,6 @@ struct TSchemeShard::TTxInit : public TTransactionBase<TSchemeShard> {
                 }
 
                 Self->TestShardSets.Set(pathId, testShardSetInfo);
-                Self->TabletCounters->Simple()[COUNTER_TEST_SHARD_SET_COUNT].Add(1);
 
                 if (!rowset.Next()) {
                     return false;

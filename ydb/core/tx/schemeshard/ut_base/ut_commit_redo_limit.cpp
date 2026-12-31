@@ -1,4 +1,5 @@
 #include <ydb/core/tx/schemeshard/ut_helpers/helpers.h>
+#include <ydb/core/tx/schemeshard/ut_helpers/schemeshard_counters.h>
 
 using namespace NKikimr;
 using namespace NSchemeShard;
@@ -108,6 +109,47 @@ Y_UNIT_TEST_SUITE(TSchemeShardCheckProposeSize) {
             testCopyTables(runtime, ++txId, tables);
             TestModificationResults(runtime, txId, {{NKikimrScheme::StatusAccepted}});
         }
+    }
+
+    Y_UNIT_TEST(RefusedCreateLeavesNoGauge) {
+        TTestBasicRuntime runtime;
+        TTestEnv env(runtime);
+        ui64 txId = 100;
+
+        TControlWrapper MaxCommitRedoMB;
+        TControlBoard::RegisterSharedControl(MaxCommitRedoMB, runtime.GetAppData().Icb->TabletControls.MaxCommitRedoMB);
+        MaxCommitRedoMB.Reset(200, 1, 4096);
+
+        const auto create = [&](const TVector<TExpectedResult>& expected) {
+            TestCreateTable(runtime, ++txId, "/MyRoot", R"(
+                Name: "Table"
+                Columns { Name: "key" Type: "Uint64"}
+                KeyColumnNames: ["key"]
+            )", expected);
+            env.TestWaitNotification(runtime, txId);
+            TestCreateView(runtime, ++txId, "/MyRoot", R"(Name: "View" QueryText: "SELECT 1")", expected);
+            env.TestWaitNotification(runtime, txId);
+            TestCreatePQGroup(runtime, ++txId, "/MyRoot", R"(
+                Name: "Topic"
+                TotalGroupCount: 1
+                PartitionPerTablet: 1
+                PQTabletConfig { PartitionConfig { LifetimeSeconds: 10 } }
+            )", expected);
+            env.TestWaitNotification(runtime, txId);
+        };
+        const auto check = [&](ui64 count) {
+            for (const auto* name : {"Tables", "ViewCount", "PqGroups", "PqGroupShards", "PqReadBalancerShards"}) {
+                CheckSimpleCounter(runtime, TStringBuilder() << "SchemeShard/" << name, count);
+            }
+        };
+
+        MaxCommitRedoMB = 1;
+        create({{NKikimrScheme::StatusSchemeError, "is more than allowed limit"}});
+        check(0);
+
+        MaxCommitRedoMB = 200;
+        create({{NKikimrScheme::StatusAccepted}});
+        check(1);
     }
 
 }

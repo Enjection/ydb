@@ -1,4 +1,5 @@
 #include "schemeshard_impl.h"
+#include "declarative/facts.h"
 #include "index/index_build_info.h"
 #include "schemeshard_generated_column_utils.h"
 #include "schemeshard__local_index_migration.h"
@@ -6742,96 +6743,15 @@ void TSchemeShard::UncountNode(TPathElement::TPtr node) {
 
     TabletCounters->Simple()[COUNTER_USER_ATTRIBUTES_COUNT].Sub(node->UserAttrs->Size());
 
-    switch (node->PathType) {
-    case TPathElement::EPathType::EPathTypeDir:
-        TabletCounters->Simple()[COUNTER_DIR_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeRtmrVolume:
-        TabletCounters->Simple()[COUNTER_RTMR_VOLUME_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeTable:
-        TabletCounters->Simple()[COUNTER_TABLE_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypePersQueueGroup:
-        TabletCounters->Simple()[COUNTER_PQ_GROUP_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeSubDomain:
-        TabletCounters->Simple()[COUNTER_SUB_DOMAIN_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeExtSubDomain:
-        TabletCounters->Simple()[COUNTER_EXTSUB_DOMAIN_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeBlockStoreVolume:
-        TabletCounters->Simple()[COUNTER_BLOCKSTORE_VOLUME_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeFileStore:
-        TabletCounters->Simple()[COUNTER_FILESTORE_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeKesus:
-        TabletCounters->Simple()[COUNTER_KESUS_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeSolomonVolume:
-        TabletCounters->Simple()[COUNTER_SOLOMON_VOLUME_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeTableIndex:
-        TabletCounters->Simple()[COUNTER_TABLE_INDEXES_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeColumnStore:
-    case TPathElement::EPathType::EPathTypeColumnTable:
-        // TODO
-        break;
-    case TPathElement::EPathType::EPathTypeCdcStream:
-        TabletCounters->Simple()[COUNTER_CDC_STREAMS_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeSequence:
-        TabletCounters->Simple()[COUNTER_SEQUENCE_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeReplication:
-        TabletCounters->Simple()[COUNTER_REPLICATION_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeTransfer:
-        TabletCounters->Simple()[COUNTER_TRANSFER_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeBlobDepot:
-        TabletCounters->Simple()[COUNTER_BLOB_DEPOT_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeExternalTable:
-        TabletCounters->Simple()[COUNTER_EXTERNAL_TABLE_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeExternalDataSource:
-        TabletCounters->Simple()[COUNTER_EXTERNAL_DATA_SOURCE_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeView:
-        TabletCounters->Simple()[COUNTER_VIEW_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeResourcePool:
-        TabletCounters->Simple()[COUNTER_RESOURCE_POOL_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeBackupCollection:
-        TabletCounters->Simple()[COUNTER_BACKUP_COLLECTION_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeSysView:
-        TabletCounters->Simple()[COUNTER_SYS_VIEW_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeSecret:
-        TabletCounters->Simple()[COUNTER_SECRET_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeStreamingQuery: {
-        TabletCounters->Simple()[COUNTER_STREAMING_QUERY_COUNT].Sub(1);
-        const auto it = StreamingQueries.find(node->PathId);
-        if (it != StreamingQueries.end()) {
-            const auto& props = it->second->Properties.GetProperties();
-            if (const auto runIt = props.find("run"); runIt != props.end() && runIt->second == "true") {
-                TabletCounters->Simple()[COUNTER_RUNNING_STREAMING_QUERY_COUNT].Sub(1);
-            }
+    const auto gauge = NDecl::PathGauge(node->PathType);
+    Y_ABORT_UNLESS(gauge, "impossible path type");
+    TabletCounters->Simple()[*gauge].Sub(1);
+
+    if (const auto it = StreamingQueries.find(node->PathId); it != StreamingQueries.end()) {
+        const auto& props = it->second->Properties.GetProperties();
+        if (const auto runIt = props.find("run"); runIt != props.end() && runIt->second == "true") {
+            TabletCounters->Simple()[COUNTER_RUNNING_STREAMING_QUERY_COUNT].Sub(1);
         }
-        break;
-    }
-    case TPathElement::EPathType::EPathTypeTestShardSet:
-        TabletCounters->Simple()[COUNTER_TEST_SHARD_SET_COUNT].Sub(1);
-        break;
-    case TPathElement::EPathType::EPathTypeInvalid:
-        Y_ABORT("impossible path type");
     }
 }
 
