@@ -8,9 +8,12 @@
 #include <ydb/core/tx/schemeshard/olap/table/table.h>
 
 #include <util/generic/ptr.h>
+
 #include <util/generic/stack.h>
 
 #include <optional>
+
+#include <functional>
 
 namespace NKikimr::NSchemeShard {
 
@@ -104,8 +107,25 @@ class TMemoryChanges: public TSimpleRefCount<TMemoryChanges> {
     using TTestShardSetState = std::pair<TPathId, TTestShardSetInfo::TPtr>;
     TStack<TTestShardSetState> TestShardSets;
 
+    // Undo of objects without a stack of their own. Runs last, newest first.
+    TStack<std::function<void(TSchemeShard*)>> OtherUndo;
+
+    // Undo of a database by difference. Runs after SubDomains are restored.
+    TStack<std::pair<TPathId, std::function<void(TSubDomainInfo&)>>> DomainUndo;
+
 public:
     ~TMemoryChanges() = default;
+
+    void OnUndo(std::function<void(TSchemeShard*)> undo) {
+        OtherUndo.push(std::move(undo));
+    }
+
+    void OnUndoDomain(const TPathId& domainId, std::function<void(TSubDomainInfo&)> undo) {
+        // A copy taken earlier already restores the change.
+        if (!SubDomains.contains(domainId)) {
+            DomainUndo.emplace(domainId, std::move(undo));
+        }
+    }
 
     void GrabNewTxState(TSchemeShard* ss, const TOperationId& op);
     void GrabReplicationSourceCleanup(TSchemeShard* ss, const TOperationId& op);

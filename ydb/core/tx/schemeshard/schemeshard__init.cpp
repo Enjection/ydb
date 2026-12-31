@@ -5053,6 +5053,8 @@ struct TSchemeShard::TTxInit : public TTransactionBase<TSchemeShard> {
                 Self->TabletCounters->Simple()[COUNTER_SEQUENCE_COUNT].Add(1);
             } else if (path->IsReplication()) {
                 Self->TabletCounters->Simple()[COUNTER_REPLICATION_COUNT].Add(1);
+            } else if (path->IsTransfer()) {
+                Self->TabletCounters->Simple()[COUNTER_TRANSFER_COUNT].Add(1);
             } else if (path->IsExternalTable()) {
                 Self->TabletCounters->Simple()[COUNTER_EXTERNAL_TABLE_COUNT].Add(1);
             }

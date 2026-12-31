@@ -8,6 +8,8 @@
 
 #include <util/generic/ptr.h>
 
+#include <functional>
+
 namespace NKikimr::NSchemeShard {
 
 class TSchemeShard;
@@ -72,8 +74,15 @@ class TStorageChanges: public TSimpleRefCount<TStorageChanges> {
     TDeque<std::pair<TPathId, TTopicInfo::TPtr>> PersQueueGroup;
     TDeque<std::pair<TPathId, TTopicInfo::TPtr>> AddPersQueueGroupAlter;
 
+    // Rows that must wait until the whole request is accepted.
+    TDeque<std::function<void(TSchemeShard*, NIceDb::TNiceDb&)>> OnAccept;
+
 public:
     ~TStorageChanges() = default;
+
+    void Add(std::function<void(TSchemeShard*, NIceDb::TNiceDb&)> write) {
+        OnAccept.push_back(std::move(write));
+    }
 
     void PersistPersQueue(const TPathId& pathId, const TShardIdx& shardIdx, const TTopicTabletInfo::TTopicPartitionInfo& pqInfo) {
         PersQueue.emplace_back(pathId, shardIdx, pqInfo);

@@ -1,20 +1,8 @@
 YQL_LIBRARY()
 
 SRCS(
-    alter_local_index.cpp
-    alter_store.cpp
-    alter_table.cpp
-    alter_table_with_local_indexes.cpp
-    create_local_index.cpp
-    create_table_with_local_indexes.cpp
-    create_store.cpp
-    create_table.cpp
-    drop_local_index.cpp
-    drop_store.cpp
-    drop_table.cpp
-    drop_table_with_local_indexes.cpp
-    move_local_index.cpp
-    read_only_copy_table.cpp
+    checks.h
+    local_index_helpers.h
 )
 
 PEERDIR(

@@ -22,18 +22,6 @@ SRCS(
     index_build_info.h
     index_utils.cpp
     index_utils.h
-    operation_alter_index.cpp
-    operation_apply_build_index.cpp
-    operation_create_build_index.cpp
-    operation_create_index.cpp
-    operation_create_indexed_table.cpp
-    operation_drop_index.cpp
-    operation_drop_indexed_table.cpp
-    operation_finalize_build_index.cpp
-    operation_initiate_build_index.cpp
-    operation_move_index.cpp
-    operation_move_table_index.cpp
-    operation_prepare_index_validation.cpp
     operation_prepare_vector_index.cpp
 )
 
